@@ -1,172 +1,73 @@
-# Rental Management Dashboard
+# Rental Management
 
-This repository contains a compact Rental Management Dashboard web application built in Python using FastAPI and MongoDB. It provides basic functionality to manage rooms, tenants, rental contracts, electricity/water readings, bills/invoices, and exportable reports (PDF/Excel).
+> [!IMPORTANT]
+> **Legacy project.** Active development continues in [Room Ledger](https://github.com/cyhapun/room-ledger). Access to the successor repository requires an invitation.
+>
+> This repository preserves the original application and its development history.
 
-This README documents the project's architecture, technology stack, directory layout, required environment variables, run and maintenance instructions, and recommended next steps for development and deployment.
+## Overview
 
----
+Rental Management was a Vietnamese-language dashboard for the day-to-day work of running a rental property. The owner could look up a room, check the current contract, enter a meter reading and prepare a bill for the tenant.
 
-## Key Features
+## Project history
 
-- Web UI using server-rendered Jinja2 templates for fast, simple dashboards.
-- Asynchronous backend powered by FastAPI and `motor` (async MongoDB driver).
-- Session management with encrypted cookies and CSRF protection.
-- Secure password storage using PBKDF2-HMAC-SHA256.
-- Bill/invoice generation (Excel/PDF) using `pandas`, `weasyprint`, and `reportlab`.
-- Utility scripts for inspecting and normalizing bills; async implementations available.
-- Automatic MongoDB index creation on startup for common queries.
+| Date | Milestone |
+| --- | --- |
+| March 2026 | The first version introduced the FastAPI application and its Vercel deployment. |
+| May 2026 | Updates covered contract listings, printed invoices and tests for security helpers. |
+| December 2026 | Development moved to Room Ledger. This codebase became the reference for the original workflows and MongoDB data model. |
 
----
+### Successor
 
-## Technology Stack
+Room Ledger carries these workflows forward in Next.js and TypeScript with PostgreSQL. It separates monthly billing from move-out settlements, preserves invoice corrections and adds two-factor authentication and encrypted backups. The migration tools in Room Ledger read a backup of the original MongoDB collections.
 
-- Language: Python 3.10+ (async-first code in FastAPI)
-- Web framework: FastAPI
-- ASGI server: uvicorn
-- Database: MongoDB (async access via `motor`, some scripts historically used `pymongo`)
-- Template engine: Jinja2
-- Background / heavy output: `pandas`, `openpyxl`, `weasyprint`, `reportlab`
-- Crypto: `cryptography` (Fernet) for field encryption; PBKDF2 via Python `hashlib` for password hashing
-- Environment config: `python-dotenv`
-- Client-side: plain JavaScript + CSS under `static/` and server-rendered pages in `templates/`
+## Features
 
----
+- Track rooms, tenants, occupancy and rental contracts.
+- Record electricity readings and include the monthly water fee in bills.
+- Review payments and outstanding balances on the dashboard.
+- Print invoices or download a PDF.
+- Manage accounts and access through the administrator interface.
 
-## Directory Structure and Purpose
+## Technology stack
 
-Top-level layout (paths are relative to project root):
+| Layer | Implementation |
+| --- | --- |
+| Application | Python, FastAPI and Uvicorn |
+| Storage | MongoDB with Motor |
+| Interface | Jinja2 templates, JavaScript and CSS |
+| Invoice output | HTML print templates and ReportLab PDFs |
+| Security | PBKDF2 password hashes, Fernet field encryption and CSRF checks |
 
-- `main.py` — application entrypoint. Creates the `FastAPI` app, mounts static files, registers routers, and includes the authentication/session middleware and startup tasks (indexes, initial admin account creation).
+[main.py](main.py) registers the routes and middleware. [routers/](routers/) contains the application workflows, [schemas/](schemas/) defines inputs, and [core/](core/) provides database, security and formatting helpers. The original interface lives in [templates/](templates/) and [static/](static/).
 
-- `requirements.txt` — Python dependencies necessary to run the project.
+## Local development
 
-- `vercel.json` — deployment configuration for Vercel (if used).
+Use Python 3.10 or later, a local MongoDB instance and synthetic data.
 
-- `core/` — foundational helpers and utilities used across the app:
-  - `core/deps.py` — database dependency (`get_db()`) and other dependency helpers.
-  - `core/security.py` — hashing (`hash_password`, `verify_password`), Fernet encryption helpers (`encrypt_value`, `decrypt_value`), session id generation, and tenant document helpers (`tenant_doc_to_ui`). The app expects `DATA_ENCRYPTION_KEY` for Fernet.
-  - `core/flash.py` — helper for redirect-with-flash messaging used in templates.
-  - `core/template_filters.py` — Jinja2 template filters used by the UI.
-  - `core/constants.py` — shared constants used across the app.
-
-- `routers/` — FastAPI route modules, each exposing CRUD and UI endpoints for a domain:
-  - `routers/auth.py` — login/logout and authentication endpoints.
-  - `routers/accounts.py` — admin account management (admin-only routes).
-  - `routers/dashboard.py` — dashboard landing page and summary endpoints.
-  - `routers/rooms.py` — room CRUD, lookup by room number.
-  - `routers/tenants.py` — tenant CRUD and tenant listing (includes `/_list` JSON endpoint for AJAX consumption).
-  - `routers/contracts.py` — contract lifecycle and logic for due dates / rent cycles.
-  - `routers/bills.py` — bills listing and payment state changes.
-  - `routers/electric.py` — electric readings ingestion and lookup.
-  - `routers/invoice.py` — invoice printing and PDF rendering endpoints.
-
-- `schemas/` — Pydantic schemas used for request/response validation and typed models.
-
-- `scripts/` — utility and maintenance scripts. There are async script implementations (using `motor`) alongside small synchronous wrapper scripts preserved for CLI compatibility. Important scripts:
-  - `scripts/create_bill_from_reading_async.py` and wrapper `scripts/create_bill_from_reading.py` — create a bill from latest electric reading for a contract.
-  - `scripts/inspect_bill_async.py` and wrapper `scripts/inspect_bill.py` — inspect contracts, bills, readings for troubleshooting.
-  - `scripts/normalize_bills_async.py` and wrapper `scripts/normalize_bills.py` — backfill/normalize bill fields and totals.
-  - Note: wrappers call the async implementations to preserve the original CLI interface (no logic change).
-
-- `templates/` — Jinja2 templates for server-rendered pages. Examples: `tenants.html`, `rooms.html`, `bills.html`, `dashboard.html`, `invoice_print.html`, and partials under `templates/partials/`.
-
-- `static/` — static assets (CSS, JS, images) served at `/static`.
-
----
-
-## Important Files and Behaviour Notes
-
-- `main.py`
-  - Registers routers and mounts `StaticFiles` at `/static`.
-  - Adds a GZip middleware to compress large responses.
-  - Implements a `http` middleware to validate encrypted session cookies and CSRF tokens for unsafe methods.
-  - On startup, ensures MongoDB indexes for `sessions`, `bills`, `electric_readings`, and `contracts` and will auto-create a default admin account if the `accounts` collection is empty (this behavior is intended for convenience in development — change or remove for production).
-
-- `core/security.py`
-  - Uses `DATA_ENCRYPTION_KEY` (Fernet) to encrypt/decrypt sensitive fields (phone, national id). If the key is missing and `cryptography` is unavailable, encryption falls back to storing plaintext — the code intentionally requires the key at startup and will raise an error.
-  - Implements `hash_password` / `verify_password` using `hashlib.pbkdf2_hmac`.
-
-- `scripts/*_async.py` (new files)
-  - Re-implemented maintenance scripts with `motor.motor_asyncio.AsyncIOMotorClient` to be consistent with the async app.
-  - The original script filenames (without `_async`) were replaced with small wrappers that import and run the async implementation so existing CLI usage remains unchanged.
-
----
-
-## Environment Variables
-
-Create a `.env` file in the project root (do NOT commit secrets). Required variables (minimum):
-
-- `MONGO_URI` — MongoDB connection URI (e.g. `mongodb://localhost:27017`).
-- `MONGO_DB` — database name used by the app.
-- `DATA_ENCRYPTION_KEY` — base64-encoded 32-byte key for Fernet (required for startup). Example: `F0rExAmplEBase64Key...` (generate securely).
-
-Optional/Useful environment variables:
-
-- `SESSION_COOKIE_NAME` — name of the session cookie (default `rental_session`).
-- `PRICE_PER_KWH` — default price per kWh (fallback when reading missing). Example: `3000`.
-- `WATER_FEE` — default water fee per month (fallback): e.g. `50000`.
-- `APP_URL` — application URL (used when contacting external APIs or for headers).
-
-Security note: store `DATA_ENCRYPTION_KEY` and any API credentials in a secrets manager (Vault, GitHub Secrets, environment variables in cloud) — do not commit to git.
-
----
-
-## Local Development — Quick Start
-
-1. Create a virtual environment and install dependencies:
+From a fresh checkout, create a virtual environment and install the [dependencies](requirements.txt).
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate   # on Windows: .venv/Scripts/activate
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-2. Add a `.env` file at the project root with the required variables (see section above).
-
-3. Start MongoDB (local or remote) and ensure `MONGO_URI` is reachable.
-
-4. Run the development server from the project root:
+Start MongoDB on the loopback interface. Set the following variables in the same shell. Generate the key once for a fresh database. Save it privately and reuse it whenever you reopen that database.
 
 ```bash
-uvicorn main:app --reload --port 8000
+export MONGO_URI=mongodb://127.0.0.1:27017
+export MONGO_DB=rental_history_test
+export DATA_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+export COOKIE_SECURE=0
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://localhost:8000/dashboard or /login in your browser.
+Open [the local sign-in page](http://127.0.0.1:8000/login). On startup, the application creates indexes and bootstraps an administrator if the accounts collection is empty. Change the initial password immediately. Use the HTTP cookie setting above only for local development.
 
-Notes:
-- On first run (if `accounts` collection is empty) the app will automatically insert a default admin user with username `admin` and password `password` — change this immediately in dev/production.
-- The app will create helpful MongoDB indexes during startup for better query performance.
+### Reference and maintenance
 
----
-
-## CLI Scripts (maintenance)
-
-Scripts are stored in `scripts/`. Historically some scripts used `pymongo`; they have been reimplemented with `motor` (async) and the original filenames preserved as thin wrappers to maintain CLI compatibility.
-
-Usage (examples):
-
-```bash
-# Create a bill automatically from the latest electric reading for a contract
-python scripts/create_bill_from_reading.py <contract_id> [YYYY-MM]
-
-# Inspect contract/bill/reading details for debugging
-python scripts/inspect_bill.py <contract_id_or_room_id>
-
-# Normalize/backfill bill fields (room_price, electric_cost, total)
-python scripts/normalize_bills.py <identifier>
-```
-
-Run these scripts as separate CLI processes (do NOT call them inside the FastAPI event loop). The wrappers will call async implementations internally.
-
----
-
-## Security & Operational Notes
-
-- Keep `DATA_ENCRYPTION_KEY` secret and rotate if leaked.
-- Remove or change the automatic default admin account behavior for production.
-- Keep the app behind HTTPS in production.
-- Avoid running synchronous blocking operations inside request handlers — heavy CPU tasks (PDF rendering, Excel generation) should be offloaded to background workers or run asynchronously to avoid blocking the event loop.
-
----
-
-File reference: main entrypoint is [main.py](main.py#L1).
+- Run `python -m pytest tests` to exercise the [security helpers](tests/test_security.py).
+- [Utility settings](core/constants.py) define the default water fee and electricity rate. Override them with `WATER_FEE` and `PRICE_PER_KWH`.
+- The [maintenance scripts](scripts/) can inspect bills, generate bills from readings and normalize historical fields. Generation and normalization write to MongoDB. Run them only against a disposable copy.
+- Keep environment files, credentials, encryption keys and database exports out of version control.
